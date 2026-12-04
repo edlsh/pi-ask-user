@@ -274,7 +274,7 @@ function hasVisibleContent(line: string): boolean {
  * Minimum rows needed to show the Context: heading and at least one substantive
  * line of context text (skipping blank lines between heading and content).
  */
-function getMinExpandedContextRows(fullContextLines: string[]): number {
+function getMinExpandedContextRows(fullContextLines: readonly string[]): number {
    if (fullContextLines.length <= 1) return fullContextLines.length;
    for (let index = 1; index < fullContextLines.length; index += 1) {
       if (hasVisibleContent(fullContextLines[index] ?? "")) {
@@ -1156,7 +1156,7 @@ class WrappedSingleSelectList implements Component {
       let lines: string[];
       if (mdTheme) {
          const mdComponent = new Markdown(md.trim(), 0, 0, mdTheme);
-         lines = mdComponent.render(width);
+         lines = [...mdComponent.render(width)];
       } else {
          lines = [];
          for (const line of wrapTextWithAnsi(md.trim(), Math.max(10, width))) {
@@ -1595,11 +1595,11 @@ class AskComponent extends Container {
       return this.frameBodyLines(bodyLines.slice(0, bodyCapacity), width, innerWidth);
    }
 
-   private buildQuestionLines(width: number): string[] {
+   private buildQuestionLines(width: number): readonly string[] {
       return this.questionText.render(width);
    }
 
-   private buildFullContextLines(width: number): string[] {
+   private buildFullContextLines(width: number): readonly string[] {
       if (!this.contextComponent) return [];
       return this.contextComponent.render(width);
    }
@@ -1636,14 +1636,14 @@ class AskComponent extends Container {
       return CONTEXT_TOGGLE_KEYS.find((key) => !reserved.has(key)) ?? CONTEXT_TOGGLE_KEYS[0]!;
    }
 
-   private buildContextDisplayLines(fullContextLines: string[], width: number): string[] {
+   private buildContextDisplayLines(fullContextLines: readonly string[], width: number): readonly string[] {
       if (fullContextLines.length === 0) return [];
       if (!this.contextIsCollapsible || this.contextExpanded) return fullContextLines;
       const label = `Context (${fullContextLines.length} lines) — ${this.getContextToggleKey()} expand`;
       return [truncateToWidth(this.theme.fg("dim", label), width, "")];
    }
 
-   private buildPromptLines(width: number, fullContextLines: string[]): string[] {
+   private buildPromptLines(width: number, fullContextLines: readonly string[]): string[] {
       const questionLines = this.buildQuestionLines(width);
       const contextLines = this.buildContextDisplayLines(fullContextLines, width);
       const contextSeparator = this.contextIsCollapsible && !this.contextExpanded ? [] : [""];
@@ -1675,7 +1675,7 @@ class AskComponent extends Container {
 
    private canFitExpandedContext(
       questionRows: number,
-      fullContextLines: string[],
+      fullContextLines: readonly string[],
       bodyCapacity: number,
       helpRows: number,
    ): boolean {
@@ -1835,7 +1835,7 @@ class AskComponent extends Container {
       return truncateToWidth(`${this.theme.fg("dim", marker)} ${line}`, width, "", true);
    }
 
-   private limitLines(lines: string[], budget: number, width: number, showOverflowMarker: boolean): string[] {
+   private limitLines(lines: readonly string[], budget: number, width: number, showOverflowMarker: boolean): string[] {
       const safeBudget = Math.max(0, Math.floor(budget));
       if (safeBudget <= 0) return [];
       if (lines.length <= safeBudget) {
