@@ -2863,22 +2863,26 @@ async function whileBlocked<T>(pi: ExtensionAPI, run: () => Promise<T>): Promise
    }
 }
 
-/** Write BEL to stdout only when this process has a TTY; swallow any stream error. */
-function ringStdoutBell(): void {
-   if (!process.stdout.isTTY) return;
+/**
+ * Detect Pi's RPC UI context so dialog-only prompts do not emit raw BEL bytes.
+ * In RPC mode, Pi redirects process.stdout.write() to stderr while stdout.isTTY
+ * may still be true, and there is no local terminal user.
+ */
+function isRpcUIContext(ui: ExtensionUIContext): boolean {
+   return typeof ui.getAllThemes === "function" && ui.getAllThemes().length === 0;
+}
+
+/** Write BEL to stdout only for a live interactive TTY (never RPC or non-TTY streams). */
+function ringDialogBell(ui: ExtensionUIContext): void {
+   if (isRpcUIContext(ui)) return;
+   if (!process.stdout.isTTY || process.stdout.destroyed || process.stdout.writable === false) return;
    try { process.stdout.write("\x07"); } catch {}
 }
 
-/**
- * Ring the terminal bell through the custom-UI terminal when available,
- * otherwise fall back to stdout.
- */
+/** Ring the terminal bell through the custom-UI terminal channel. */
 function ringTerminalBell(terminal?: { write?: (data: string) => void }): void {
-   if (typeof terminal?.write === "function") {
-      try { terminal.write("\x07"); } catch {}
-      return;
-   }
-   ringStdoutBell();
+   if (typeof terminal?.write !== "function") return;
+   try { terminal.write("\x07"); } catch {}
 }
 
 interface CustomPromptRequest<T> {
@@ -2974,7 +2978,7 @@ async function runCustomPrompt<T>(ui: ExtensionUIContext, request: CustomPromptR
 
       if (signal?.aborted) return null;
       if (customResult !== undefined) return customResult;
-      if (request.terminalBell && !bellRung && !signal?.aborted) ringStdoutBell();
+      // Fallback runs only in RPC/headless mode (custom() returned undefined); never emit raw BEL.
       return await request.fallback();
    } catch (error) {
       throw error instanceof Error ? error : new Error(String(error));
@@ -3419,7 +3423,7 @@ export default function(pi: ExtensionAPI) {
          if (options.length === 0) {
             const prompt = normalizedContext ? `${question}\n\nContext:\n${normalizedContext}` : question;
             const answer = await whileBlocked(pi, () => {
-               if (settings.terminalBell && !signal?.aborted) ringStdoutBell();
+               if (settings.terminalBell && !signal?.aborted) ringDialogBell(ctx.ui);
                return ctx.ui.input(prompt, "Type your answer...", dialogOpts);
             });
             const response = signal?.aborted ? null : createFreeformResponse(answer);

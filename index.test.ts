@@ -4857,7 +4857,7 @@ describe("issue #87 terminal bell", () => {
       expect(stdoutWrites.filter((w) => w === "\x07")).toHaveLength(0);
    });
 
-   test("RPC fallback with isTTY=true writes \\x07 to process.stdout", async () => {
+   test("RPC fallback never writes \\x07 to process.stdout even when isTTY=true", async () => {
       stubEnv("PI_ASK_USER_TERMINAL_BELL", "true");
       const stdoutWrites = stubStdout(true);
       const tool = await setupTool();
@@ -4875,24 +4875,23 @@ describe("issue #87 terminal bell", () => {
             },
          },
       );
-      expect(stdoutWrites.filter((w) => w === "\x07")).toHaveLength(1);
+      expect(stdoutWrites.filter((w) => w === "\x07")).toHaveLength(0);
    });
 
-   test("RPC fallback with isTTY=false does not write \\x07 to process.stdout", async () => {
+   test("pure-freeform RPC dialog skips \\x07 even when process.stdout.isTTY=true", async () => {
       stubEnv("PI_ASK_USER_TERMINAL_BELL", "true");
-      const stdoutWrites = stubStdout(false);
+      const stdoutWrites = stubStdout(true);
       const tool = await setupTool();
       await tool.execute(
          "tool-call-id",
-         { question: "Pick one", options: ["A"], allowFreeform: false },
+         { question: "What?", options: [] },
          undefined,
          undefined,
          {
             hasUI: true,
             ui: {
-               custom: async () => undefined,
-               select: async () => "A",
-               input: async () => undefined,
+               getAllThemes: () => [],
+               input: async () => "my answer",
             },
          },
       );
