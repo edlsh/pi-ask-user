@@ -62,6 +62,7 @@ describe("loadAskUserSettings", () => {
          overlayToggleKey: "alt+h",
          commentToggleKey: "alt+c",
          emitFullEvents: true,
+         terminalBell: true,
       }));
       expect(loadAskUserSettings(filePath)).toEqual({
          displayMode: "inline",
@@ -71,6 +72,7 @@ describe("loadAskUserSettings", () => {
          overlayToggleKey: "alt+h",
          commentToggleKey: "alt+c",
          emitFullEvents: true,
+         terminalBell: true,
       });
    });
 
@@ -91,6 +93,7 @@ describe("loadAskUserSettings", () => {
          overlayToggleKey: "   ",
          commentToggleKey: 7,
          emitFullEvents: "true",
+         terminalBell: "yes",
       }));
       expect(loadAskUserSettings(filePath)).toEqual({});
    });

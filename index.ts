@@ -2811,6 +2811,7 @@ interface PromptSettings {
    allowComment: boolean;
    contextExpanded: boolean | undefined;
    shortcuts: ResolvedAskShortcuts;
+   terminalBell: boolean;
 }
 
 /** Resolve presentation preferences: call parameter, then env var, then ask-user.json, then built-in default. */
@@ -2848,6 +2849,7 @@ function resolvePromptSettings(params: AskParams): PromptSettings {
             DEFAULT_COMMENT_TOGGLE_KEY,
          ),
       },
+      terminalBell: parseBooleanPreference(process.env.PI_ASK_USER_TERMINAL_BELL) ?? settings.terminalBell ?? false,
    };
 }
 
@@ -2861,11 +2863,30 @@ async function whileBlocked<T>(pi: ExtensionAPI, run: () => Promise<T>): Promise
    }
 }
 
+/** Write BEL to stdout only when this process has a TTY; swallow any stream error. */
+function ringStdoutBell(): void {
+   if (!process.stdout.isTTY) return;
+   try { process.stdout.write("\x07"); } catch {}
+}
+
+/**
+ * Ring the terminal bell through the custom-UI terminal when available,
+ * otherwise fall back to stdout.
+ */
+function ringTerminalBell(terminal?: { write?: (data: string) => void }): void {
+   if (typeof terminal?.write === "function") {
+      try { terminal.write("\x07"); } catch {}
+      return;
+   }
+   ringStdoutBell();
+}
+
 interface CustomPromptRequest<T> {
    signal?: AbortSignal;
    timeout?: number;
    displayMode: AskDisplayMode;
    overlayToggle: ResolvedShortcut;
+   terminalBell: boolean;
    createComponent: (
       tui: TUI,
       theme: Theme,
@@ -2890,6 +2911,7 @@ async function runCustomPrompt<T>(ui: ExtensionUIContext, request: CustomPromptR
    let onCustomAbort: (() => void) | undefined;
    let customCompleted = false;
    let hasAnnouncedHide = false;
+   let bellRung = false;
    try {
       const customFactory = (tui: TUI, theme: Theme, keybindings: KeybindingsManager, done: (result: T | null) => void) => {
          const complete = (value: T | null) => {
@@ -2906,6 +2928,11 @@ async function runCustomPrompt<T>(ui: ExtensionUIContext, request: CustomPromptR
             complete(null);
          } else if (timeout && timeout > 0) {
             customTimer = setTimeout(() => complete(null), timeout);
+         }
+
+         if (!signal?.aborted && request.terminalBell && !bellRung) {
+            ringTerminalBell(tui?.terminal);
+            bellRung = true;
          }
 
          return request.createComponent(tui, theme, keybindings, complete);
@@ -2947,6 +2974,7 @@ async function runCustomPrompt<T>(ui: ExtensionUIContext, request: CustomPromptR
 
       if (signal?.aborted) return null;
       if (customResult !== undefined) return customResult;
+      if (request.terminalBell && !bellRung && !signal?.aborted) ringStdoutBell();
       return await request.fallback();
    } catch (error) {
       throw error instanceof Error ? error : new Error(String(error));
@@ -3133,6 +3161,7 @@ async function executeBatch(
          signal: batch.signal,
          displayMode: settings.displayMode,
          overlayToggle: settings.shortcuts.overlayToggle,
+         terminalBell: settings.terminalBell,
          createComponent: (tui, theme, keybindings, complete) =>
             new BatchAskComponent(questions, settings, tui, theme, keybindings, complete, heading),
          fallback: () => askBatchViaDialogs(ctx.ui, questions, settings.allowComment, batch.signal, deadline, heading),
@@ -3389,7 +3418,10 @@ export default function(pi: ExtensionAPI) {
 
          if (options.length === 0) {
             const prompt = normalizedContext ? `${question}\n\nContext:\n${normalizedContext}` : question;
-            const answer = await whileBlocked(pi, () => ctx.ui.input(prompt, "Type your answer...", dialogOpts));
+            const answer = await whileBlocked(pi, () => {
+               if (settings.terminalBell && !signal?.aborted) ringStdoutBell();
+               return ctx.ui.input(prompt, "Type your answer...", dialogOpts);
+            });
             const response = signal?.aborted ? null : createFreeformResponse(answer);
 
             if (!response) {
@@ -3417,6 +3449,7 @@ export default function(pi: ExtensionAPI) {
             timeout,
             displayMode: settings.displayMode,
             overlayToggle: settings.shortcuts.overlayToggle,
+            terminalBell: settings.terminalBell,
             createComponent: (tui, theme, keybindings, complete) => new AskComponent(
                question,
                normalizedContext,
