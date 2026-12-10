@@ -27,6 +27,7 @@ High-quality video: [ask-user-demo.mp4](https://github.com/edlsh/pi-ask-user/blo
 - `herdr:blocked` lifecycle events while waiting for interactive input
 - Structured response and cancellation `details` for session state reconstruction
 - Graceful fallback when interactive UI is unavailable
+- Opt-in terminal bell notification when a prompt opens; enabled via `PI_ASK_USER_TERMINAL_BELL=true` or `"terminalBell": true` in `ask-user.json`
 - Bundled `ask-user` skill for mandatory decision-gating in high-stakes or ambiguous tasks
 
 ## Bundled skill: `ask-user`
@@ -141,7 +142,8 @@ Create `~/.pi/agent/ask-user.json` (or `<agent-dir>/ask-user.json` when `PI_CODI
   "contextExpanded": false,
   "overlayToggleKey": "alt+o",
   "commentToggleKey": "ctrl+g",
-  "emitFullEvents": false
+  "emitFullEvents": false,
+  "terminalBell": false
 }
 ```
 
@@ -160,6 +162,7 @@ export PI_ASK_USER_ALLOW_COMMENT=true
 export PI_ASK_USER_OVERLAY_TOGGLE_KEY=alt+h
 export PI_ASK_USER_COMMENT_TOGGLE_KEY=alt+c
 export PI_ASK_USER_CONTEXT_EXPANDED=true
+export PI_ASK_USER_TERMINAL_BELL=true
 ```
 
 Environment variables must be present in the process that launches Pi. If Pi is launched from a desktop app or a different shell, changes in `~/.zshrc` may not be inherited; launch Pi from a terminal where `echo $PI_ASK_USER_DISPLAY_MODE` shows the expected value. Environment variables win over `ask-user.json`, so one-off launches such as `PI_ASK_USER_DISPLAY_MODE=inline pi` still work while the settings file holds the persistent defaults.
@@ -216,6 +219,18 @@ Effective order for both `overlayToggleKey` and `commentToggleKey`:
 4. Built-in defaults: `alt+o` and `ctrl+g`
 
 Pass `"off"`, `"none"`, or `"disabled"` (at any level) to disable the shortcut entirely. Invalid specs are silently dropped and the next source is used. Specs follow the Pi-TUI [`KeyId`](https://github.com/earendil-works/pi-mono/blob/main/packages/tui/src/keys.ts) format: `[mod+]...key` where modifiers are `ctrl`, `shift`, `alt`, `super`, in any order, joined by `+` (e.g. `ctrl+g`, `alt+shift+x`, `escape`, `tab`).
+
+### Terminal bell
+
+Sends a BEL character to alert you when a prompt opens and is waiting for input.
+
+Effective order:
+
+1. `PI_ASK_USER_TERMINAL_BELL` (`true`, `1`, `yes`, or `on`; corresponding false values are also accepted)
+2. `terminalBell` in `ask-user.json`
+3. Fallback default: `false`
+
+Custom-UI prompts ring the terminal through the TUI terminal write channel. Pure-freeform prompts (no options) and RPC/headless fallback prompts ring via `process.stdout`; non-TTY and RPC stdout streams are skipped automatically.
 
 ## Controls
 

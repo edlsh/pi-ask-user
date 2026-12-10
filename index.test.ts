@@ -4698,3 +4698,204 @@ describe("Tern native presentation", () => {
       });
    });
 });
+
+describe("issue #87 terminal bell", () => {
+   function writeSettingsFile(contents: string): void {
+      const dir = mkdtempSync(join(tmpdir(), "ask-user-bell-"));
+      writeFileSync(join(dir, "ask-user.json"), contents, "utf8");
+      stubEnv("PI_CODING_AGENT_DIR", dir);
+   }
+
+   /** Create a `ui.custom` mock that calls the factory with a tui whose terminal.write is tracked. */
+   function makeCustom(writes: string[], answer?: any): (factory: any) => Promise<any> {
+      const resolvedAnswer = answer ?? { kind: "selection", selections: ["A"] };
+      return async (factory: any) => {
+         const { promise, resolve } = Promise.withResolvers<any>();
+         const tui = {
+            requestRender() {},
+            terminal: {
+               rows: 24,
+               write(data: string) { writes.push(data); },
+            },
+         };
+         factory(tui, createTheme(), createKeybindings(), resolve);
+         resolve(resolvedAnswer);
+         return promise;
+      };
+   }
+
+   test("default off: custom prompt does not write \\x07 to tui.terminal.write", async () => {
+      const tool = await setupTool();
+      const writes: string[] = [];
+      await tool.execute(
+         "tool-call-id",
+         { question: "Continue?", options: ["A"] },
+         undefined,
+         undefined,
+         { hasUI: true, ui: { custom: makeCustom(writes) } },
+      );
+      expect(writes).not.toContain("\x07");
+   });
+
+   test("PI_ASK_USER_TERMINAL_BELL=true writes \\x07 once to tui.terminal.write (single-question)", async () => {
+      stubEnv("PI_ASK_USER_TERMINAL_BELL", "true");
+      const tool = await setupTool();
+      const writes: string[] = [];
+      await tool.execute(
+         "tool-call-id",
+         { question: "Continue?", options: ["A"] },
+         undefined,
+         undefined,
+         { hasUI: true, ui: { custom: makeCustom(writes) } },
+      );
+      expect(writes.filter((w) => w === "\x07")).toHaveLength(1);
+   });
+
+   test("PI_ASK_USER_TERMINAL_BELL=true writes \\x07 once to tui.terminal.write (batch)", async () => {
+      stubEnv("PI_ASK_USER_TERMINAL_BELL", "true");
+      const tool = await setupTool();
+      const writes: string[] = [];
+      await tool.execute(
+         "tool-call-id",
+         { questions: [{ question: "Q1?", options: ["A"] }, { question: "Q2?", options: ["X"] }] },
+         undefined,
+         undefined,
+         {
+            hasUI: true,
+            ui: { custom: makeCustom(writes, [{ status: "skipped" }, { status: "skipped" }]) },
+         },
+      );
+      expect(writes.filter((w) => w === "\x07")).toHaveLength(1);
+   });
+
+   test("ask-user.json terminalBell:true enables the bell; PI_ASK_USER_TERMINAL_BELL=false overrides it", async () => {
+      writeSettingsFile(JSON.stringify({ terminalBell: true }));
+      const tool = await setupTool();
+
+      const writesEnabled: string[] = [];
+      await tool.execute(
+         "tool-call-id",
+         { question: "Continue?", options: ["A"] },
+         undefined,
+         undefined,
+         { hasUI: true, ui: { custom: makeCustom(writesEnabled) } },
+      );
+      expect(writesEnabled.filter((w) => w === "\x07")).toHaveLength(1);
+
+      stubEnv("PI_ASK_USER_TERMINAL_BELL", "false");
+      const writesOverridden: string[] = [];
+      await tool.execute(
+         "tool-call-id",
+         { question: "Continue?", options: ["A"] },
+         undefined,
+         undefined,
+         { hasUI: true, ui: { custom: makeCustom(writesOverridden) } },
+      );
+      expect(writesOverridden).not.toContain("\x07");
+   });
+
+   test("already-aborted prompt does not write \\x07", async () => {
+      stubEnv("PI_ASK_USER_TERMINAL_BELL", "true");
+      const tool = await setupTool();
+      const writes: string[] = [];
+      await tool.execute(
+         "tool-call-id",
+         { question: "Continue?", options: ["A"] },
+         AbortSignal.abort(),
+         undefined,
+         { hasUI: true, ui: { custom: makeCustom(writes) } },
+      );
+      expect(writes).not.toContain("\x07");
+   });
+
+   function stubStdout(isTTY: boolean): string[] {
+      const stdoutWrites: string[] = [];
+      const isTTYDescriptor = Object.getOwnPropertyDescriptor(process.stdout, "isTTY");
+      Object.defineProperty(process.stdout, "isTTY", { value: isTTY, configurable: true, writable: true });
+      onTestFinished(() => {
+         if (isTTYDescriptor) {
+            Object.defineProperty(process.stdout, "isTTY", isTTYDescriptor);
+         } else {
+            delete (process.stdout as any).isTTY;
+         }
+      });
+      const originalWrite = process.stdout.write.bind(process.stdout);
+      (process.stdout as any).write = (chunk: any, ...rest: any[]) => {
+         if (typeof chunk === "string") stdoutWrites.push(chunk);
+         if (chunk === "\x07") return true;
+         return originalWrite(chunk, ...rest);
+      };
+      onTestFinished(() => { (process.stdout as any).write = originalWrite; });
+      return stdoutWrites;
+   }
+
+   test("pure-freeform with isTTY=true writes \\x07 to process.stdout", async () => {
+      stubEnv("PI_ASK_USER_TERMINAL_BELL", "true");
+      const stdoutWrites = stubStdout(true);
+      const tool = await setupTool();
+      await tool.execute(
+         "tool-call-id",
+         { question: "What?", options: [] },
+         undefined,
+         undefined,
+         { hasUI: true, ui: { input: async () => "my answer" } },
+      );
+      expect(stdoutWrites.filter((w) => w === "\x07")).toHaveLength(1);
+   });
+
+   test("pure-freeform with isTTY=false does not write \\x07 to process.stdout", async () => {
+      stubEnv("PI_ASK_USER_TERMINAL_BELL", "true");
+      const stdoutWrites = stubStdout(false);
+      const tool = await setupTool();
+      await tool.execute(
+         "tool-call-id",
+         { question: "What?", options: [] },
+         undefined,
+         undefined,
+         { hasUI: true, ui: { input: async () => "my answer" } },
+      );
+      expect(stdoutWrites.filter((w) => w === "\x07")).toHaveLength(0);
+   });
+
+   test("RPC fallback with isTTY=true writes \\x07 to process.stdout", async () => {
+      stubEnv("PI_ASK_USER_TERMINAL_BELL", "true");
+      const stdoutWrites = stubStdout(true);
+      const tool = await setupTool();
+      await tool.execute(
+         "tool-call-id",
+         { question: "Pick one", options: ["A"], allowFreeform: false },
+         undefined,
+         undefined,
+         {
+            hasUI: true,
+            ui: {
+               custom: async () => undefined,
+               select: async () => "A",
+               input: async () => undefined,
+            },
+         },
+      );
+      expect(stdoutWrites.filter((w) => w === "\x07")).toHaveLength(1);
+   });
+
+   test("RPC fallback with isTTY=false does not write \\x07 to process.stdout", async () => {
+      stubEnv("PI_ASK_USER_TERMINAL_BELL", "true");
+      const stdoutWrites = stubStdout(false);
+      const tool = await setupTool();
+      await tool.execute(
+         "tool-call-id",
+         { question: "Pick one", options: ["A"], allowFreeform: false },
+         undefined,
+         undefined,
+         {
+            hasUI: true,
+            ui: {
+               custom: async () => undefined,
+               select: async () => "A",
+               input: async () => undefined,
+            },
+         },
+      );
+      expect(stdoutWrites.filter((w) => w === "\x07")).toHaveLength(0);
+   });
+});

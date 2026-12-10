@@ -16,6 +16,7 @@ export interface AskUserSettings {
    overlayToggleKey?: string;
    commentToggleKey?: string;
    emitFullEvents?: boolean;
+   terminalBell?: boolean;
 }
 
 /** Resolve the agent directory the same way Pi does: override, then default. */
@@ -77,5 +78,6 @@ export function loadAskUserSettings(filePath: string = getAskUserSettingsPath())
       settings.commentToggleKey = source.commentToggleKey;
    }
    if (typeof source.emitFullEvents === "boolean") settings.emitFullEvents = source.emitFullEvents;
+   if (typeof source.terminalBell === "boolean") settings.terminalBell = source.terminalBell;
    return settings;
 }
