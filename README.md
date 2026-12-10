@@ -230,7 +230,7 @@ Effective order:
 2. `terminalBell` in `ask-user.json`
 3. Fallback default: `false`
 
-Custom-UI prompts ring the terminal through the TUI terminal write channel. Pure-freeform prompts (no options) and RPC/headless fallback prompts ring via `process.stdout`; non-TTY and RPC stdout streams are skipped automatically.
+Custom-UI prompts ring through the TUI terminal write channel. Pure-freeform terminal dialogs (no options) ring via `process.stdout` when attached to a TTY. RPC/headless prompts and non-TTY streams are skipped automatically.
 
 ## Controls
 
