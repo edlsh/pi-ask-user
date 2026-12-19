@@ -42,22 +42,15 @@ assert.doesNotThrow(() => validate({
       { question: "Ship it?", options: [{ title: "Yes" }, { title: "No", description: "Wait for review" }] },
       { question: "Notes?", allowFreeform: true },
    ],
-   timeout: 60000,
 }));
 assert.throws(() => validate({ questions: [{ question: "Only one?" }] }), "questions needs at least 2 entries");
 assert.throws(
    () => validate({ questions: ["A?", "B?", "C?", "D?", "E?"].map((question) => ({ question })) }),
    "questions accepts at most 4 entries",
 );
-for (const [name, values] of Object.entries({
-   displayMode: ["overlay", "inline"],
-   singleSelectLayout: ["auto", "list"],
-})) {
-   const schema = tool.parameters.properties[name];
-   assert.equal(schema.type, "string");
-   assert.deepEqual(schema.enum, values);
-   assert.equal(schema.anyOf, undefined);
-   assert.equal(schema.oneOf, undefined);
+// TUI-only layout/keybinding knobs are omitted from the LLM-facing schema while remaining accepted at runtime.
+for (const omitted of ["displayMode", "singleSelectLayout", "contextExpanded", "overlayToggleKey", "commentToggleKey", "timeout"]) {
+   assert.equal(tool.parameters.properties[omitted], undefined, `${omitted} should stay out of the LLM schema`);
 }
 
 // This process tests the default event policy regardless of the caller's environment.
