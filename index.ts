@@ -349,11 +349,9 @@ function buildCommentPrompt(prompt: string, selections: string[]): string {
    return `${prompt}\n\n${label}:\n${lines}`;
 }
 
-function parseDialogSelections(input: string): string[] {
-   return input
-      .split(",")
-      .map((selection) => selection.trim())
-      .filter(Boolean);
+/** One-line choice for hosts whose select() dialog only takes plain strings. */
+function formatDialogOption(option: QuestionOption): string {
+   return option.description ? `${option.title} — ${option.description.trim().replace(/\s+/g, " ")}` : option.title;
 }
 
 function isCancelledInput(value: unknown): value is null | undefined {
@@ -2699,64 +2697,64 @@ async function askViaDialogs(
    if (dialogOpts?.signal?.aborted) return null;
    const prompt = context ? `${question}\n\nContext:\n${context}` : question;
 
+   // Opens one dialog; null when it was cancelled, aborted, or is out of time.
+   const openStage = async (open: (stageOpts: DialogOptions | undefined) => Promise<unknown>): Promise<string | null> => {
+      const stageOpts = dialogStageOptions(dialogOpts, deadline);
+      if (stageOpts === null) return null;
+      const value = await open(stageOpts) as string | null | undefined;
+      return dialogOpts?.signal?.aborted || isCancelledInput(value) ? null : value;
+   };
+   const select = (title: string, choices: string[]) => openStage((opts) => ui.select(title, choices, opts));
+   const input = (title: string, placeholder: string) => openStage((opts) => ui.input(title, placeholder, opts));
+
+   const labels = options.map(formatDialogOption);
+   let selections: string[];
+   let customText: string | undefined;
+
    if (allowMultiple) {
-      const optionList = formatOptionsForMessage(options);
-      const selectionOpts = dialogStageOptions(dialogOpts, deadline);
-      if (selectionOpts === null) return null;
-      const rawSelections = await ui.input(
-         `${prompt}\n\nOptions (select one or more):\n${optionList}`,
-         "Type your selection(s)...",
-         selectionOpts,
-      ) as string | undefined;
-      if (dialogOpts?.signal?.aborted || isCancelledInput(rawSelections)) return null;
+      // Hosts have no multi-select dialog, so reopen a select() whose choices
+      // toggle until the user picks Done. Done stays hidden while nothing is
+      // checked, like the custom UI, and comes last so options keep their place.
+      const checked = new Set<number>();
+      const checkedTitles = () => options.filter((_, index) => checked.has(index)).map((option) => option.title);
+      while (true) {
+         const choices = labels.map((label, index) => `${checked.has(index) ? "☑" : "☐"} ${label}`);
+         if (allowFreeform) choices.push(FREEFORM_SENTINEL);
+         const done = `✔ Done (${checked.size} selected)`;
+         if (checked.size > 0) choices.push(done);
 
-      const selections = parseDialogSelections(rawSelections);
-      if (selections.length === 0) return null;
-
-      if (!allowComment) {
-         return createSelectionResponse(selections);
+         const answer = await select(`${prompt}\n\nSelect one or more, then choose Done.`, choices);
+         if (answer === null) return null;
+         if (answer === done) break;
+         if (answer === FREEFORM_SENTINEL) {
+            const titles = checkedTitles();
+            const text = await input(titles.length > 0 ? buildCommentPrompt(prompt, titles) : prompt, "Type your answer...");
+            if (text === null) return null;
+            customText = text;
+            break;
+         }
+         const index = choices.indexOf(answer);
+         if (index === -1) {
+            // Some hosts let the user type an answer instead of picking one.
+            customText = answer;
+            break;
+         }
+         if (!checked.delete(index)) checked.add(index);
       }
-
-      const commentOpts = dialogStageOptions(dialogOpts, deadline);
-      if (commentOpts === null) return null;
-      const comment = await ui.input(
-         buildCommentPrompt(prompt, selections),
-         "Optional comment (press Enter to skip)...",
-         commentOpts,
-      ) as string | undefined;
-      if (dialogOpts?.signal?.aborted || isCancelledInput(comment)) return null;
-      return createSelectionResponse(selections, comment);
+      selections = checkedTitles();
+   } else {
+      const selected = await select(prompt, allowFreeform ? [...labels, FREEFORM_SENTINEL] : labels);
+      if (selected === null) return null;
+      if (selected === FREEFORM_SENTINEL) {
+         return createFreeformResponse(await input(prompt, "Type your answer..."));
+      }
+      selections = [options[labels.indexOf(selected)]?.title ?? selected];
    }
 
-   const selectOptions = options.map((o) => o.title);
-   if (allowFreeform) selectOptions.push(FREEFORM_SENTINEL);
+   if (!allowComment || selections.length === 0) return createCombinedResponse(selections, customText);
 
-   const selectOpts = dialogStageOptions(dialogOpts, deadline);
-   if (selectOpts === null) return null;
-   const selected = await ui.select(prompt, selectOptions, selectOpts) as string | undefined;
-   if (dialogOpts?.signal?.aborted || isCancelledInput(selected)) return null;
-
-   if (selected === FREEFORM_SENTINEL) {
-      const answerOpts = dialogStageOptions(dialogOpts, deadline);
-      if (answerOpts === null) return null;
-      const answer = await ui.input(prompt, "Type your answer...", answerOpts) as string | undefined;
-      if (dialogOpts?.signal?.aborted || isCancelledInput(answer)) return null;
-      return createFreeformResponse(answer);
-   }
-
-   if (!allowComment) {
-      return createSelectionResponse([selected]);
-   }
-
-   const commentOpts = dialogStageOptions(dialogOpts, deadline);
-   if (commentOpts === null) return null;
-   const comment = await ui.input(
-      buildCommentPrompt(prompt, [selected]),
-      "Optional comment (press Enter to skip)...",
-      commentOpts,
-   ) as string | undefined;
-   if (dialogOpts?.signal?.aborted || isCancelledInput(comment)) return null;
-   return createSelectionResponse([selected], comment);
+   const comment = await input(buildCommentPrompt(prompt, selections), "Optional comment (press Enter to skip)...");
+   return comment === null ? null : createCombinedResponse(selections, customText, comment);
 }
 
 /**

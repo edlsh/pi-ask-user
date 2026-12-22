@@ -124,7 +124,7 @@ Use `questions` for 2-4 decisions that are independent of each other and whose p
 
 The prompt shows one page per question plus a review page. Confirming a page records its answer and moves to the next unanswered question, then to the review page. `tab` / `shift+tab` switch pages without losing filters, drafts, or checked options, and number keys on the review page jump back to a question. Only the review page submits. If questions are still unanswered, the first press warns and a second press submits them as skipped. Questions without options open straight in a text editor.
 
-In RPC/headless mode the questions are asked one after another with the fallback dialogs. There is no review page there, so cancelling any question cancels the whole batch.
+In RPC/headless mode the questions are asked one after another with the [fallback dialogs](#rpc-and-headless-dialogs). There is no review page there, so cancelling any question cancels the whole batch.
 
 ## Personal preferences
 
@@ -250,11 +250,17 @@ While an `ask_user` prompt is open:
 
 If you prefer never to see the overlay, set `displayMode: "inline"` per call or `PI_ASK_USER_DISPLAY_MODE=inline` globally.
 
+### RPC and headless dialogs
+
+Hosts that can't show the custom UI, such as Pi's RPC mode, get `ctx.ui.select()` and `ctx.ui.input()` dialogs instead. Those dialogs take plain strings, so an option's description is added to its label: `Title — description`. The answer still contains only the title.
+
+There is no multi-select dialog. With `allowMultiple`, the same `select()` dialog reopens after each choice, with `☑` on checked options and `☐` on the rest. Choosing a checked option unchecks it. `✔ Done (n selected)` submits the answer and appears once at least one option is checked. A client that answers these dialogs from code must return one of the listed choices each time; any other string is submitted as custom text along with the checked options.
+
 ### Cancellation
 
 Aborting a tool call dismisses its active prompt, including freeform and RPC dialogs. Cancelling or timing out an optional RPC comment cancels the whole answer; press Enter with an empty comment to submit the selection without a comment.
 
-The custom UI uses one timeout for the prompt. In the dialog fallback, the configured timeout applies separately to each dialog stage of a single question. A batch has one deadline for all of its questions, in the custom UI and in the dialog fallback.
+The custom UI uses one timeout for the prompt. In the dialog fallback, the configured timeout applies separately to each dialog stage of a single question, including each time a multi-select dialog reopens. A batch has one deadline for all of its questions, in the custom UI and in the dialog fallback.
 
 ### Mobile-sized terminals
 
