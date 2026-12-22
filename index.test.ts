@@ -3316,7 +3316,7 @@ describe("ask_user", () => {
             },
          );
 
-         expect(selectOptions).toEqual(["42", "true", "Real", "A", "B"]);
+         expect(selectOptions).toEqual(["42", "true", "Real", "A", "B — why"]);
          expect(result.details.options).toEqual([
             { title: "42" },
             { title: "true" },
@@ -3423,6 +3423,26 @@ describe("ask_user", () => {
    });
 
    describe("RPC fallback (custom() returns undefined)", () => {
+      // Picks the first choice containing each fragment, one per select() call.
+      function scriptedSelect(...fragments: string[]) {
+         const shown: string[][] = [];
+         const select = async (_title: string, choices: string[]) => {
+            shown.push(choices);
+            const fragment = fragments[shown.length - 1];
+            if (fragment === undefined) throw new Error("unexpected extra select()");
+            return choices.find((choice) => choice.includes(fragment)) ?? fragment;
+         };
+         return { shown, select };
+      }
+
+      async function askMultiple(params: Record<string, unknown>, ui: Record<string, unknown>) {
+         const tool = await setupTool();
+         return await tool.execute(
+            "id", { question: "Pick colors", options: ["Red", "Blue", "Green"], allowMultiple: true, ...params },
+            undefined, undefined, { hasUI: true, ui: { custom: async () => undefined, ...ui } },
+         );
+      }
+
       test("single-select falls back to ctx.ui.select()", async () => {
          const tool = await setupTool();
          let selectTitle = "";
@@ -3523,39 +3543,51 @@ describe("ask_user", () => {
          expect(result.details.response).toEqual({ kind: "freeform", text: "Purple" });
       });
 
-      test("multi-select degrades to input() with options in prompt", async () => {
-         const tool = await setupTool();
-         let inputTitle = "";
+      test("multi-select toggles options in a repeated select() until Done", async () => {
+         const { shown, select } = scriptedSelect("Green", "Blue", "Red", "Blue", "Done");
+         const result = await askMultiple({ allowFreeform: false }, { select });
 
-         const result = await tool.execute(
-            "tool-call-id",
-            {
-               question: "Pick colors",
-               options: ["Red", "Blue", "Green"],
-               allowMultiple: true,
-            },
-            undefined,
-            undefined,
-            {
-               hasUI: true,
-               ui: {
-                  custom: async () => undefined,
-                  select: async () => undefined,
-                  input: async (title: string) => {
-                     inputTitle = title;
-                     return "Red, Green";
-                  },
-               },
-            },
-         );
-
-         expect(result.isError).not.toBe(true);
+         expect(shown).toEqual([
+            ["☐ Red", "☐ Blue", "☐ Green"],
+            ["☐ Red", "☐ Blue", "☑ Green", "✔ Done (1 selected)"],
+            ["☐ Red", "☑ Blue", "☑ Green", "✔ Done (2 selected)"],
+            ["☑ Red", "☑ Blue", "☑ Green", "✔ Done (3 selected)"],
+            ["☑ Red", "☐ Blue", "☑ Green", "✔ Done (2 selected)"],
+         ]);
          expect(result.details.response).toEqual({ kind: "selection", selections: ["Red", "Green"] });
-         // Prompt should list the options for the user
-         expect(inputTitle).toContain("1. Red");
-         expect(inputTitle).toContain("2. Blue");
-         expect(inputTitle).toContain("3. Green");
       });
+
+      test("multi-select returns custom text together with the checked options", async () => {
+         const { select } = scriptedSelect("Red", "Type custom response");
+         const result = await askMultiple({}, { select, input: async () => "Purple" });
+         expect(result.details.response).toEqual({ kind: "combined", selections: ["Red"], text: "Purple" });
+      });
+
+      test("multi-select accepts an answer typed into the select() dialog", async () => {
+         const { select } = scriptedSelect("Red", "whatever is cheapest");
+         const result = await askMultiple({}, { select });
+         expect(result.details.response).toEqual({ kind: "combined", selections: ["Red"], text: "whatever is cheapest" });
+      });
+
+      test("dismissing multi-select after checking an option cancels", async () => {
+         let calls = 0;
+         const result = await askMultiple({}, { select: async (_title: string, choices: string[]) => calls++ === 0 ? choices[0] : undefined });
+         expect(calls).toBe(2);
+         expect(result.details.cancelled).toBe(true);
+         expect(result.details.response).toBeNull();
+      });
+
+      for (const allowMultiple of [false, true]) {
+         test(`${allowMultiple ? "multi" : "single"}-select shows descriptions and answers with the title`, async () => {
+            const { shown, select } = scriptedSelect("Blue", "Done");
+            const result = await askMultiple(
+               { allowMultiple, allowFreeform: false, options: [{ title: "Red" }, { title: "Blue", description: "Cool,\n  calm" }] },
+               { select },
+            );
+            expect(shown[0]).toEqual(allowMultiple ? ["☐ Red", "☐ Blue — Cool, calm"] : ["Red", "Blue — Cool, calm"]);
+            expect(result.details.response).toEqual({ kind: "selection", selections: ["Blue"] });
+         });
+      }
 
       test("single-select can collect an optional comment after choosing an option", async () => {
          const tool = await setupTool();
@@ -3686,10 +3718,11 @@ describe("cancellation correctness", () => {
    const stages = [
       { name: "no-options input", params: { options: [] }, stage: "input", value: "late answer" },
       { name: "RPC select", params: {}, stage: "select", value: "A" },
-      { name: "RPC multi-input", params: { allowMultiple: true }, stage: "input", value: "A" },
+      { name: "RPC multi select", params: { allowMultiple: true }, stage: "select", value: "☐ A" },
+      { name: "RPC multi freeform input", params: { allowMultiple: true }, stage: "input", value: "late answer", freeform: true },
       { name: "RPC freeform input", params: {}, stage: "input", value: "late answer", freeform: true },
       { name: "RPC single comment", params: { allowComment: true }, stage: "input", value: "late comment" },
-      { name: "RPC multi comment", params: { allowMultiple: true, allowComment: true }, stage: "comment", value: "late comment" },
+      { name: "RPC multi comment", params: { allowMultiple: true, allowComment: true }, stage: "input", value: "late comment" },
    ];
 
    for (const stage of stages) {
@@ -3703,7 +3736,6 @@ describe("cancellation correctness", () => {
             let dialogOpts: any;
             let dismissed = false;
             let calls = 0;
-            let inputCalls = 0;
             const waitForAnswer = (opts: any) => {
                dialogOpts = opts;
                opened();
@@ -3725,12 +3757,11 @@ describe("cancellation correctness", () => {
                   select: async (_title: string, options: string[], opts: any) => {
                      calls++;
                      if (stage.stage === "select") return waitForAnswer(opts);
-                     return stage.freeform ? options[options.length - 1] : "A";
+                     if (stage.freeform) return options[options.length - 1];
+                     return options.find((option) => option.includes("Done")) ?? options[0];
                   },
                   input: async (_title: string, _placeholder: string, opts: any) => {
                      calls++;
-                     inputCalls++;
-                     if (stage.stage === "comment" && inputCalls === 1) return "A";
                      return waitForAnswer(opts);
                   },
                } },
@@ -3757,14 +3788,13 @@ describe("cancellation correctness", () => {
       for (const comment of [undefined, null, "", "   "]) {
          test(`RPC ${allowMultiple ? "multi" : "single"} comment distinguishes ${JSON.stringify(comment)} from cancellation`, async () => {
             const tool = await setupTool();
-            let inputs = 0;
             const result = await tool.execute(
                "id", { question: "Pick", options: ["A"], allowMultiple, allowComment: true },
                undefined, undefined,
                { hasUI: true, ui: {
                   custom: async () => undefined,
-                  select: async () => "A",
-                  input: async () => allowMultiple && inputs++ === 0 ? "A" : comment,
+                  select: async (_title: string, options: string[]) => options.find((option) => option.includes("Done")) ?? options[0],
+                  input: async () => comment,
                } },
             );
             const cancelled = comment == null;
@@ -4079,7 +4109,7 @@ test("top-level single-question fields sent with questions are ignored (#88)", a
    test("falls back to dialogs per question with each entry's own selection mode", async () => {
       const tool = await setupTool();
       const selects: Array<{ title: string; choices: string[] }> = [];
-      const inputs: string[] = [];
+      const picks = ["B", "☐ X", "☐ Z", "✔ Done (2 selected)"];
       const result = await tool.execute(
          "id",
          {
@@ -4094,19 +4124,14 @@ test("top-level single-question fields sent with questions are ignored (#88)", a
             custom: async () => undefined,
             select: async (title: string, choices: string[]) => {
                selects.push({ title, choices });
-               return "B";
-            },
-            input: async (title: string) => {
-               inputs.push(title);
-               return "X, Z";
+               return picks[selects.length - 1];
             },
          } },
       );
 
-      expect(selects).toEqual([{ title: "(1/2) Pick one", choices: ["A", "B"] }]);
-      expect(inputs).toHaveLength(1);
-      expect(inputs[0]).toContain("(2/2) Pick many");
-      expect(inputs[0]).toContain("Options (select one or more)");
+      expect(selects).toHaveLength(4);
+      expect(selects[0]).toEqual({ title: "(1/2) Pick one", choices: ["A", "B"] });
+      for (const { title } of selects.slice(1)) expect(title).toContain("(2/2) Pick many");
       expect(result.details.answers).toEqual([
          { status: "answered", response: { kind: "selection", selections: ["B"] } },
          { status: "answered", response: { kind: "selection", selections: ["X", "Z"] } },
