@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.19.0](https://github.com/edlsh/pi-ask-user/compare/v0.18.0...v0.19.0) (2026-12-25)
+
+
+### Features
+
+* make multi-select tappable in fallback dialogs and show option descriptions ([cdca290](https://github.com/edlsh/pi-ask-user/commit/cdca29061bda26ce95cbee752fb494f02c4ecf2a))
+
+
+### Bug Fixes
+
+* keep T3 multi-select answers on one card ([071e060](https://github.com/edlsh/pi-ask-user/commit/071e0601e1330e21058cfa2afd1fb9f230b90621))
+
 ## [0.18.0](https://github.com/edlsh/pi-ask-user/compare/v0.17.2...v0.18.0) (2026-12-22)
 
 
