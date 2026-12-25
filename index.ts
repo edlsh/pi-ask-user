@@ -2711,7 +2711,26 @@ async function askViaDialogs(
    let selections: string[];
    let customText: string | undefined;
 
-   if (allowMultiple) {
+   // Shells launched inside T3 inherit the environment but not Pi's extension argument.
+   const t3Extension = process.env.T3_PI_MCP_EXTENSION_PATH;
+   if (allowMultiple && t3Extension && process.argv.includes(t3Extension)) {
+      // T3 records each select() as a separate answered question and accepts typed answers inline.
+      const choices = labels.map((label, index) => `${index + 1}. ${label}`);
+      const hint = allowFreeform ? " Add custom text with + or type your own answer." : "";
+      const answer = await select(`${prompt}\n\nPick one or type option numbers separated by commas (1, 2).${hint}`, choices);
+      if (answer === null) return null;
+      const picked = choices.indexOf(answer);
+      if (picked >= 0) {
+         selections = [options[picked].title];
+      } else {
+         const match = /^(\d+(?:\s*,\s*\d+)*)(?:\s*\+\s*(.+))?$/s.exec(answer.trim());
+         if (!match || (match[2] && !allowFreeform)) return allowFreeform ? createFreeformResponse(answer) : null;
+         const numbers = new Set(match[1].split(",").map(Number));
+         selections = options.filter((_, index) => numbers.has(index + 1)).map(option => option.title);
+         if (numbers.size !== selections.length) return allowFreeform ? createFreeformResponse(answer) : null;
+         customText = match[2];
+      }
+   } else if (allowMultiple) {
       // Hosts have no multi-select dialog, so reopen a select() whose choices
       // toggle until the user picks Done. Done stays hidden while nothing is
       // checked, like the custom UI, and comes last so options keep their place.

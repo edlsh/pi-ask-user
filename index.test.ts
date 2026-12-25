@@ -3543,6 +3543,28 @@ describe("ask_user", () => {
          expect(result.details.response).toEqual({ kind: "freeform", text: "Purple" });
       });
 
+      test("T3 submits one choice or several numbers without reopening the question", async () => {
+         stubEnv("T3_PI_MCP_EXTENSION_PATH", process.argv[1]!);
+         const shown: string[][] = [];
+         for (const [answer, expected] of [
+            [undefined, { kind: "selection", selections: ["Blue"] }],
+            ["3, 1, 3", { kind: "selection", selections: ["Red", "Green"] }],
+            ["1, 2 + Purple", { kind: "combined", selections: ["Red", "Blue"], text: "Purple" }],
+            ["Other", { kind: "freeform", text: "Other" }],
+         ] as const) {
+            const before = shown.length;
+            const result = await askMultiple({}, {
+               select: async (_title: string, choices: string[]) => {
+                  if (shown.length !== before) throw new Error("Question reopened");
+                  shown.push(choices);
+                  return answer ?? choices[1];
+               },
+            });
+            expect(result.details.response).toEqual(expected);
+         }
+         expect(shown).toEqual(Array(4).fill(["1. Red", "2. Blue", "3. Green"]));
+      });
+
       test("multi-select toggles options in a repeated select() until Done", async () => {
          const { shown, select } = scriptedSelect("Green", "Blue", "Red", "Blue", "Done");
          const result = await askMultiple({ allowFreeform: false }, { select });

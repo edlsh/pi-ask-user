@@ -254,7 +254,9 @@ If you prefer never to see the overlay, set `displayMode: "inline"` per call or 
 
 Hosts that can't show the custom UI, such as Pi's RPC mode, get `ctx.ui.select()` and `ctx.ui.input()` dialogs instead. Those dialogs take plain strings, so an option's description is added to its label: `Title — description`. The answer still contains only the title.
 
-There is no multi-select dialog. With `allowMultiple`, the same `select()` dialog reopens after each choice, with `☑` on checked options and `☐` on the rest. Choosing a checked option unchecks it. `✔ Done (n selected)` submits the answer and appears once at least one option is checked. A client that answers these dialogs from code must return one of the listed choices each time; any other string is submitted as custom text along with the checked options.
+In T3 Code, `allowMultiple` uses one card. Pick an option to submit it directly, or type numbers like `1, 3` in the custom answer field to select several. When freeform answers are enabled, you can also type your own answer or combine it with choices, such as `1, 3 + another idea`.
+
+On other RPC hosts, with `allowMultiple`, the same `select()` dialog reopens after each choice, with `☑` on checked options and `☐` on the rest. Choosing a checked option unchecks it. `✔ Done (n selected)` submits the answer and appears once at least one option is checked. A client that answers these dialogs from code must return one of the listed choices each time; any other string is submitted as custom text along with the checked options.
 
 ### Cancellation
 
