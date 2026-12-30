@@ -17,9 +17,13 @@
   </p>
 </div>
 
-![Pi asks for an export format and fields. On review, the user presses 2 to add Currency, then submits both answers.](https://raw.githubusercontent.com/edlsh/pi-ask-user/main/media/ask-user-demo.gif)
+<p align="center">
+  <a href="https://github.com/edlsh/pi-ask-user/blob/main/media/ask-user-demo.mp4?rex=0.19.0">
+    <img src="https://raw.githubusercontent.com/edlsh/pi-ask-user/main/media/ask-user-demo.gif?rex=0.19.0" alt="Pi in Rex: type js to find JSON, check three fields, then press 2 on the review page to add Currency before submitting both answers.">
+  </a>
+</p>
 
-<p align="center"><em>Forgot a field? Press 2 on the review page to change the second answer.</em><br>Recorded in Rex with sample data. <a href="https://github.com/edlsh/pi-ask-user/blob/main/media/ask-user-demo.mp4">Watch the MP4</a></p>
+<p align="center"><a href="https://github.com/edlsh/pi-ask-user/blob/main/media/ask-user-demo.mp4?rex=0.19.0"><strong>Watch the Rex recording (18 seconds)</strong></a><br>pi-ask-user 0.19.0 with sample data. Press <kbd>2</kbd> on the review page to edit the second answer.</p>
 
 ## Install
 
