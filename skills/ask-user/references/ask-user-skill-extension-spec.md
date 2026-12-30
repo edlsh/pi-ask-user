@@ -66,22 +66,14 @@ Use this protocol whenever the trigger matrix says to ask.
 }
 ```
 
-### Display mode (optional)
+### Display preferences
 
-The `ask_user` tool accepts an optional `displayMode` parameter:
-
-- `"overlay"` *(default)*: centered modal; covers the conversation underneath.
-- `"inline"`: rendered in the conversation flow; preceding messages stay visible.
-
-Guidance:
-
-- Omit `displayMode` to respect the user's configured preference (`PI_ASK_USER_DISPLAY_MODE` environment variable or `displayMode` in `ask-user.json`).
-- Pass `"inline"` only when the immediately preceding assistant message (summary, trade-offs, recommendation) is the primary context for the decision and must remain visible.
-- Pass `"overlay"` only to explicitly force the modal style (rare).
+Put the decision summary in `context`. The model's tool schema doesn't include `displayMode` or `contextExpanded`.
+Users can choose an overlay (default) or an inline prompt with `PI_ASK_USER_DISPLAY_MODE` or `displayMode` in `ask-user.json`.
 
 ### Batches (optional)
 
-`questions` replaces `question` with 2-4 entries, each with its own `question`, `context`, `options`, `allowMultiple`, and `allowFreeform`. The user answers them on separate pages and submits from a review page, where unanswered questions can be submitted as skipped.
+Pass 2-4 distinct, independent questions in `questions`. Each entry has its own `question`, `context`, `options`, `allowMultiple` and `allowFreeform`. A top-level `question` is the optional heading. In the terminal, the user answers on separate pages and can skip entries on review. RPC dialogs ask in sequence without a review page. Cancelling a dialog cancels the batch.
 
 Guidance:
 
